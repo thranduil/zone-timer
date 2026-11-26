@@ -1,0 +1,171 @@
+import Foundation
+import Testing
+@testable import ZoneTimer
+
+struct CountdownTests {
+    let start = ContinuousClock().now
+
+    @Test(arguments: Preset.fixedDurations)
+    func presetsStartAtTheirFullDuration(preset: Preset) {
+        let duration = Duration.seconds(preset.rawValue * 60)
+        var countdown = Countdown(preset: preset)
+        #expect(countdown.state == .ready)
+        #expect(countdown.reading(at: start).seconds == preset.rawValue * 60)
+        countdown.toggle(at: start)
+        #expect(countdown.state == .running(deadline: start.advanced(by: duration)))
+        #expect(countdown.reading(at: start.advanced(by: .seconds(1))).seconds == preset.rawValue * 60 - 1)
+    }
+
+    @Test
+    func pausePreservesFractionalTimeAcrossLongDelays() {
+        var countdown = Countdown(preset: .five)
+        countdown.toggle(at: start)
+        countdown.toggle(at: start.advanced(by: .milliseconds(1_250)))
+        #expect(countdown.state == .paused(remaining: .milliseconds(298_750)))
+
+        let later = start.advanced(by: .seconds(1_000))
+        let finishedWhilePaused = countdown.advance(at: later)
+        #expect(!finishedWhilePaused)
+        #expect(countdown.reading(at: later).seconds == 299)
+        countdown.toggle(at: later)
+        #expect(countdown.reading(at: later).nextTickDelay == 0.75)
+        #expect(countdown.reading(at: later.advanced(by: .milliseconds(750))).seconds == 298)
+    }
+
+    @Test
+    func overdueCountdownFinishesOnceAndCanRestart() {
+        var countdown = Countdown(preset: .five)
+        countdown.toggle(at: start)
+
+        let justBeforeDeadline = start.advanced(by: .milliseconds(299_999))
+        #expect(countdown.reading(at: justBeforeDeadline).seconds == 1)
+        let finishedEarly = countdown.advance(at: justBeforeDeadline)
+        #expect(!finishedEarly)
+
+        let afterDeadline = start.advanced(by: .seconds(600))
+        countdown.toggle(at: afterDeadline)
+        let finishedAfterDelay = countdown.advance(at: afterDeadline)
+        let finishedAgain = countdown.advance(at: afterDeadline)
+        #expect(finishedAfterDelay)
+        #expect(!finishedAgain)
+        #expect(countdown.state == .finished(at: afterDeadline))
+        #expect(countdown.reading(at: afterDeadline).isFlashing)
+        #expect(countdown.reading(at: afterDeadline).seconds == 0)
+
+        countdown.toggle(at: afterDeadline)
+        #expect(countdown.reading(at: afterDeadline).seconds == 300)
+        let oldResetTime = afterDeadline.advanced(by: .seconds(3))
+        let chimedAfterRestart = countdown.advance(at: oldResetTime)
+        #expect(!chimedAfterRestart)
+        #expect(countdown.reading(at: oldResetTime).seconds == 297)
+        let finishedOnTime = countdown.advance(at: afterDeadline.advanced(by: .seconds(300)))
+        #expect(finishedOnTime)
+    }
+
+    @Test(arguments: Preset.fixedDurations)
+    func completionFlashesForOneSecondAndReadiesPresetAfterThree(preset: Preset) {
+        var countdown = Countdown(preset: preset)
+        countdown.toggle(at: start)
+        let finish = start.advanced(by: .seconds(preset.rawValue * 60))
+        let chimed = countdown.advance(at: finish)
+        #expect(chimed)
+        #expect(countdown.reading(at: finish).nextTickDelay == 1)
+
+        for milliseconds in [0, 999, 1_000, 2_999] {
+            let now = finish.advanced(by: .milliseconds(milliseconds))
+            let chimedAgain = countdown.advance(at: now)
+            let reading = countdown.reading(at: now)
+            #expect(!chimedAgain)
+            #expect(reading.seconds == 0)
+            #expect(reading.isFlashing == (milliseconds < 1_000))
+            if milliseconds == 1_000 {
+                #expect(reading.nextTickDelay == 2)
+            }
+        }
+
+        let resetTime = finish.advanced(by: .seconds(3))
+        let chimedOnReset = countdown.advance(at: resetTime)
+        #expect(!chimedOnReset)
+        #expect(countdown.state == .ready)
+        let idle = countdown.reading(at: resetTime.advanced(by: .seconds(20)))
+        #expect(idle.seconds == preset.rawValue * 60)
+        #expect(!idle.isFlashing)
+        #expect(idle.nextTickDelay == nil)
+    }
+
+    @Test
+    func resetReadiesThePresetFromEveryState() {
+        let deadline = start.advanced(by: .seconds(900))
+        let states: [Countdown.State] = [
+            .ready, .running(deadline: deadline), .paused(remaining: .seconds(9)), .finished(at: start),
+        ]
+        for state in states {
+            var countdown = Countdown(preset: .fifteen, state: state)
+            countdown.reset()
+            #expect(countdown.state == .ready)
+            #expect(countdown.reading(at: start).seconds == 900)
+            let finishedAfterReset = countdown.advance(at: deadline)
+            #expect(!finishedAfterReset)
+        }
+    }
+
+    @Test
+    func selectingADifferentPresetCancelsTheCurrentSession() {
+        var countdown = Countdown(preset: .thirty)
+        countdown.toggle(at: start)
+        countdown.select(.thirty)
+        #expect(countdown.state == .running(deadline: start.advanced(by: .seconds(1_800))))
+
+        countdown.select(.fifteen)
+        #expect(countdown.preset == .fifteen)
+        #expect(countdown.state == .ready)
+        #expect(countdown.reading(at: start).seconds == 900)
+    }
+
+    @Test
+    func nextHourUsesLocalTimeWhenStarted() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Kathmandu"))
+        let selectionDate = try #require(calendar.date(from: DateComponents(
+            year: 2026, month: 11, day: 26, hour: 14, minute: 37, second: 30
+        )))
+        var countdown = Countdown(preset: .nextHour)
+        let preview = countdown.reading(at: start, wallDate: selectionDate, calendar: calendar)
+        #expect(preview.seconds == 1_350)
+        #expect(preview.nextTickDelay == 1)
+
+        let pressedStart = start.advanced(by: .seconds(30))
+        let startDate = selectionDate.addingTimeInterval(30)
+        countdown.toggle(at: pressedStart, wallDate: startDate, calendar: calendar)
+        let nextHour = pressedStart.advanced(by: .seconds(1_320))
+        #expect(countdown.state == .running(deadline: nextHour))
+        let finishedEarly = countdown.advance(at: nextHour.advanced(by: .nanoseconds(-1)))
+        let finishedAtHour = countdown.advance(at: nextHour)
+        #expect(!finishedEarly)
+        #expect(finishedAtHour)
+    }
+
+    @Test
+    func resumingOnTheHourTargetsTheFollowingHour() throws {
+        var calendar = Calendar(identifier: .iso8601)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let wallDate = try #require(ISO8601DateFormatter().date(from: "2026-11-26T14:59:00Z"))
+        var countdown = Countdown(preset: .nextHour)
+        countdown.toggle(at: start, wallDate: wallDate, calendar: calendar)
+        countdown.toggle(at: start.advanced(by: .seconds(30)))
+        #expect(countdown.state == .paused(remaining: .seconds(30)))
+
+        let resumeTime = start.advanced(by: .seconds(60))
+        countdown.toggle(at: resumeTime, wallDate: wallDate.addingTimeInterval(60), calendar: calendar)
+        #expect(countdown.state == .running(deadline: resumeTime.advanced(by: .seconds(3_600))))
+    }
+
+    @Test
+    func nextHourFindsAnActualClockHourAcrossAHalfHourShift() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Australia/Lord_Howe"))
+        let wallDate = try #require(ISO8601DateFormatter().date(from: "2026-04-04T14:10:00Z"))
+
+        #expect(Preset.nextHour.duration(from: wallDate, calendar: calendar) == .seconds(4_800))
+    }
+}
