@@ -1,0 +1,110 @@
+name: macOS release
+
+on:
+  push:
+    tags:
+      - '**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release-${{ github.ref }}
+
+jobs:
+  check-tag:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    outputs:
+      eligible: ${{ steps.check.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag is on the release branch
+        id: check
+        shell: bash
+        run: |
+          branch=master
+          if ! git show-ref --verify --quiet refs/remotes/origin/master; then
+            branch=main
+          fi
+
+          if git merge-base --is-ancestor HEAD "refs/remotes/origin/$branch"; then
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [[ "$status" != 1 ]]; then
+              exit "$status"
+            fi
+            echo "Skipping release because the tagged commit is outside $branch history."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ matrix.mac }} DMG
+    needs: check-tag
+    if: needs.check-tag.outputs.eligible == 'true'
+    strategy:
+      matrix:
+        include:
+          - mac: Intel
+            runner: macos-15-intel
+            dmg: Zone-Timer-Intel.dmg
+          - mac: Apple Silicon
+            runner: macos-15
+            dmg: Zone-Timer-Apple-Silicon.dmg
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test and package the app
+        run: |
+          swift test
+          ./build-dmg.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-${{ matrix.dmg }}
+          path: build/${{ matrix.dmg }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: macos-*.dmg
+          path: release
+          merge-multiple: true
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          images=(release/Zone-Timer-Intel.dmg release/Zone-Timer-Apple-Silicon.dmg)
+          for image in "${images[@]}"; do
+            test -s "$image"
+          done
+
+          if release=$(gh release view --json assets,isDraft -- "$TAG" 2>/dev/null); then
+            for image in "${images[@]}"; do
+              if ! jq -e --arg name "${image##*/}" \
+                'any(.assets[]; .name == $name and .state == "uploaded")' <<< "$release" >/dev/null; then
+                gh release upload --clobber -- "$TAG" "$image"
+              fi
+            done
+            if [[ $(jq -r .isDraft <<< "$release") == true ]]; then
+              gh release edit --draft=false -- "$TAG"
+            fi
+          else
+            gh release create --verify-tag --generate-notes --title "$TAG" -- "$TAG" "${images[@]}"
+          fi

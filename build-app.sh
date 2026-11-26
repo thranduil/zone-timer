@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "$0")"
-swift build --configuration release
+swift build --configuration release >&2
 binary_directory="$(swift build --configuration release --show-bin-path)"
 app="build/Zone Timer.app"
 
