@@ -47,9 +47,13 @@ struct Countdown {
     }
 
     struct Reading {
+        static let doneRevealStepCount = 16
+
         let remaining: Duration
-        var isFlashing = false
+        var doneRevealStep: Int?
         var timeUntilNextTick: Duration?
+
+        var isFinished: Bool { doneRevealStep != nil }
 
         var seconds: Int {
             let parts = remaining.components
@@ -72,13 +76,13 @@ struct Countdown {
 
     private(set) var preset: Preset
     private(set) var state: State = .ready
-    private static let flashDuration: Duration = .seconds(1)
-    private static let resetDelay: Duration = .seconds(3)
+    private static let doneRevealStepDuration: Duration = .milliseconds(60)
 
     func reading(
         at now: ContinuousClock.Instant,
         wallDate: Date = .now,
-        calendar: Calendar = .autoupdatingCurrent
+        calendar: Calendar = .autoupdatingCurrent,
+        reduceMotion: Bool = false
     ) -> Reading {
         let remaining: Duration
         switch state {
@@ -92,13 +96,17 @@ struct Countdown {
         case .running(let deadline):
             remaining = max(.zero, now.duration(to: deadline))
         case .finished(let finishedAt):
-            let elapsed = finishedAt.duration(to: now)
-            let isFlashing = elapsed < Self.flashDuration
-            let nextChange = isFlashing ? Self.flashDuration : Self.resetDelay
+            let elapsed = max(.zero, finishedAt.duration(to: now))
+            let stepDuration = Self.doneRevealStepDuration
+            let stepCount = Reading.doneRevealStepCount
+            guard !reduceMotion, elapsed < stepDuration * stepCount else {
+                return Reading(remaining: .zero, doneRevealStep: stepCount)
+            }
+            let step = Int(elapsed / stepDuration)
             return Reading(
                 remaining: .zero,
-                isFlashing: isFlashing,
-                timeUntilNextTick: max(.zero, nextChange - elapsed)
+                doneRevealStep: step,
+                timeUntilNextTick: stepDuration * (step + 1) - elapsed
             )
         }
 
@@ -139,15 +147,8 @@ struct Countdown {
 
     /// Returns true once per completion so the menu bar can play the chime.
     mutating func advance(at now: ContinuousClock.Instant) -> Bool {
-        switch state {
-        case .running(let deadline) where now >= deadline:
-            state = .finished(at: now)
-            return true
-        case .finished(let finishedAt) where finishedAt.duration(to: now) >= Self.resetDelay:
-            reset()
-        default:
-            break
-        }
-        return false
+        guard case .running(let deadline) = state, now >= deadline else { return false }
+        state = .finished(at: now)
+        return true
     }
 }

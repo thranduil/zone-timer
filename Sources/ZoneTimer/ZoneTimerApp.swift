@@ -94,10 +94,18 @@ final class MenuBarTimer: NSObject, NSApplicationDelegate, NSPopoverDelegate, Ob
     }
 
     func toggle() {
+        let previousState = countdown.state
         let now = clock.now
         let wallDate = Date.now
         countdown.toggle(at: now, wallDate: wallDate)
         refresh(at: now, wallDate: wallDate)
+
+        switch previousState {
+        case .ready, .finished:
+            popover.performClose(nil)
+        case .running, .paused:
+            break
+        }
     }
 
     func selectPreset(_ preset: Preset) {
@@ -130,14 +138,21 @@ final class MenuBarTimer: NSObject, NSApplicationDelegate, NSPopoverDelegate, Ob
             chime?.play()
         }
 
-        let reading = countdown.reading(at: now, wallDate: wallDate)
-        if reading.seconds != displayedReading?.seconds || reading.isFlashing != displayedReading?.isFlashing {
-            statusItem.button?.image = PixelDigits.image(for: reading.seconds, flashing: reading.isFlashing)
+        let reading = countdown.reading(
+            at: now,
+            wallDate: wallDate,
+            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        )
+        if reading.seconds != displayedReading?.seconds
+            || reading.doneRevealStep != displayedReading?.doneRevealStep {
+            statusItem.button?.image = PixelDigits.image(for: reading)
             displayedReading = reading
         }
-        statusItem.button?.setAccessibilityValue(
-            "\(reading.accessibilityDescription). \(countdown.state.accessibilityDescription)."
-        )
+        let stateDescription = countdown.state.accessibilityDescription
+        let accessibilityValue = reading.isFinished
+            ? stateDescription
+            : "\(reading.accessibilityDescription). \(stateDescription)."
+        statusItem.button?.setAccessibilityValue(accessibilityValue)
         guard let delay = reading.nextTickDelay else { return }
         let timer = Timer(
             timeInterval: delay,
@@ -146,7 +161,7 @@ final class MenuBarTimer: NSObject, NSApplicationDelegate, NSPopoverDelegate, Ob
             userInfo: nil,
             repeats: false
         )
-        timer.tolerance = 0.02
+        timer.tolerance = reading.isFinished ? 0 : 0.02
         RunLoop.main.add(timer, forMode: .common)
         RunLoop.main.add(timer, forMode: .eventTracking)
         tick = timer

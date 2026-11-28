@@ -49,48 +49,54 @@ struct CountdownTests {
         #expect(finishedAfterDelay)
         #expect(!finishedAgain)
         #expect(countdown.state == .finished(at: afterDeadline))
-        #expect(countdown.reading(at: afterDeadline).isFlashing)
-        #expect(countdown.reading(at: afterDeadline).seconds == 0)
 
         countdown.toggle(at: afterDeadline)
         #expect(countdown.reading(at: afterDeadline).seconds == 300)
-        let oldResetTime = afterDeadline.advanced(by: .seconds(3))
-        let chimedAfterRestart = countdown.advance(at: oldResetTime)
+        #expect(!countdown.reading(at: afterDeadline).isFinished)
+        let afterRestart = afterDeadline.advanced(by: .seconds(3))
+        let chimedAfterRestart = countdown.advance(at: afterRestart)
         #expect(!chimedAfterRestart)
-        #expect(countdown.reading(at: oldResetTime).seconds == 297)
+        #expect(countdown.reading(at: afterRestart).seconds == 297)
         let finishedOnTime = countdown.advance(at: afterDeadline.advanced(by: .seconds(300)))
         #expect(finishedOnTime)
     }
 
     @Test(arguments: Preset.fixedDurations)
-    func completionFlashesForOneSecondAndReadiesPresetAfterThree(preset: Preset) {
+    func completionRevealsDoneAndKeepsItVisible(preset: Preset) {
         var countdown = Countdown(preset: preset)
         countdown.toggle(at: start)
         let finish = start.advanced(by: .seconds(preset.rawValue * 60))
         let chimed = countdown.advance(at: finish)
         #expect(chimed)
-        #expect(countdown.reading(at: finish).nextTickDelay == 1)
 
-        for milliseconds in [0, 999, 1_000, 2_999] {
-            let now = finish.advanced(by: .milliseconds(milliseconds))
+        for step in 0..<16 {
+            let now = finish.advanced(by: .milliseconds(step * 60))
             let chimedAgain = countdown.advance(at: now)
             let reading = countdown.reading(at: now)
             #expect(!chimedAgain)
+            #expect(reading.isFinished)
             #expect(reading.seconds == 0)
-            #expect(reading.isFlashing == (milliseconds < 1_000))
-            if milliseconds == 1_000 {
-                #expect(reading.nextTickDelay == 2)
-            }
+            #expect(reading.doneRevealStep == step)
+            #expect(reading.timeUntilNextTick == .milliseconds(60))
         }
 
-        let resetTime = finish.advanced(by: .seconds(3))
-        let chimedOnReset = countdown.advance(at: resetTime)
-        #expect(!chimedOnReset)
-        #expect(countdown.state == .ready)
-        let idle = countdown.reading(at: resetTime.advanced(by: .seconds(20)))
-        #expect(idle.seconds == preset.rawValue * 60)
-        #expect(!idle.isFlashing)
-        #expect(idle.nextTickDelay == nil)
+        let lastFrame = countdown.reading(at: finish.advanced(by: .milliseconds(959)))
+        #expect(lastFrame.doneRevealStep == 15)
+        #expect(lastFrame.timeUntilNextTick == .milliseconds(1))
+
+        for elapsed in [Duration.milliseconds(960), .seconds(60)] {
+            let now = finish.advanced(by: elapsed)
+            let chimedAgain = countdown.advance(at: now)
+            let reading = countdown.reading(at: now)
+            #expect(!chimedAgain)
+            #expect(countdown.state == .finished(at: finish))
+            #expect(reading.doneRevealStep == 16)
+            #expect(reading.nextTickDelay == nil)
+        }
+
+        let reducedMotion = countdown.reading(at: finish, reduceMotion: true)
+        #expect(reducedMotion.doneRevealStep == 16)
+        #expect(reducedMotion.nextTickDelay == nil)
     }
 
     @Test

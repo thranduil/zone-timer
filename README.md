@@ -22,7 +22,7 @@ macOS may block the first launch of the downloaded app. [Apple’s first-launch 
 
 - Pick **5, 15, 30, 45, or 60 minutes**, or use the **clock icon** to count down to the next full hour.
 - Click **Start**. Open the menu again any time to **Pause** or **Resume**.
-- When time is up, the digits flash and a chime plays. Zone Timer remembers your last duration preset.
+- When time is up, a chime plays and **DONE** appears from left to right. **DONE** stays visible until you start again or choose a different duration. Zone Timer remembers your last duration preset.
 
 ## Build from source
 
