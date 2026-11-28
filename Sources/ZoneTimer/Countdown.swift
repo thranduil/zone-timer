@@ -76,7 +76,9 @@ struct Countdown {
 
     private(set) var preset: Preset
     private(set) var state: State = .ready
+    private static let doneRevealCount = 3
     private static let doneRevealStepDuration: Duration = .milliseconds(60)
+    private static let doneRevealPause: Duration = .milliseconds(240)
 
     func reading(
         at now: ContinuousClock.Instant,
@@ -99,14 +101,21 @@ struct Countdown {
             let elapsed = max(.zero, finishedAt.duration(to: now))
             let stepDuration = Self.doneRevealStepDuration
             let stepCount = Reading.doneRevealStepCount
-            guard !reduceMotion, elapsed < stepDuration * stepCount else {
+            let revealDuration = stepDuration * stepCount
+            let cycleDuration = revealDuration + Self.doneRevealPause
+            let totalDuration = cycleDuration * (Self.doneRevealCount - 1) + revealDuration
+            guard !reduceMotion, elapsed < totalDuration else {
                 return Reading(remaining: .zero, doneRevealStep: stepCount)
             }
-            let step = Int(elapsed / stepDuration)
+
+            let cycle = Int(elapsed / cycleDuration)
+            let elapsedInCycle = elapsed - cycleDuration * cycle
+            let step = min(stepCount, Int(elapsedInCycle / stepDuration))
+            let nextTick = step == stepCount ? cycleDuration : stepDuration * (step + 1)
             return Reading(
                 remaining: .zero,
                 doneRevealStep: step,
-                timeUntilNextTick: stepDuration * (step + 1) - elapsed
+                timeUntilNextTick: nextTick - elapsedInCycle
             )
         }
 

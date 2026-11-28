@@ -62,29 +62,41 @@ struct CountdownTests {
     }
 
     @Test(arguments: Preset.fixedDurations)
-    func completionRevealsDoneAndKeepsItVisible(preset: Preset) {
+    func completionRevealsDoneThreeTimesAndKeepsItVisible(preset: Preset) {
         var countdown = Countdown(preset: preset)
         countdown.toggle(at: start)
         let finish = start.advanced(by: .seconds(preset.rawValue * 60))
         let chimed = countdown.advance(at: finish)
         #expect(chimed)
 
-        for step in 0..<16 {
-            let now = finish.advanced(by: .milliseconds(step * 60))
-            let chimedAgain = countdown.advance(at: now)
-            let reading = countdown.reading(at: now)
-            #expect(!chimedAgain)
-            #expect(reading.isFinished)
-            #expect(reading.seconds == 0)
-            #expect(reading.doneRevealStep == step)
-            #expect(reading.timeUntilNextTick == .milliseconds(60))
+        for revealStart in [0, 1_200, 2_400] {
+            for step in 0..<16 {
+                let now = finish.advanced(by: .milliseconds(revealStart + step * 60))
+                let chimedAgain = countdown.advance(at: now)
+                let reading = countdown.reading(at: now)
+                #expect(!chimedAgain)
+                #expect(reading.isFinished)
+                #expect(reading.seconds == 0)
+                #expect(reading.doneRevealStep == step)
+                #expect(reading.timeUntilNextTick == .milliseconds(60))
+            }
         }
 
-        let lastFrame = countdown.reading(at: finish.advanced(by: .milliseconds(959)))
+        for pauseStart in [960, 2_160] {
+            let pause = countdown.reading(at: finish.advanced(by: .milliseconds(pauseStart)))
+            #expect(pause.doneRevealStep == 16)
+            #expect(pause.timeUntilNextTick == .milliseconds(240))
+
+            let pauseEnd = countdown.reading(at: finish.advanced(by: .milliseconds(pauseStart + 239)))
+            #expect(pauseEnd.doneRevealStep == 16)
+            #expect(pauseEnd.timeUntilNextTick == .milliseconds(1))
+        }
+
+        let lastFrame = countdown.reading(at: finish.advanced(by: .milliseconds(3_359)))
         #expect(lastFrame.doneRevealStep == 15)
         #expect(lastFrame.timeUntilNextTick == .milliseconds(1))
 
-        for elapsed in [Duration.milliseconds(960), .seconds(60)] {
+        for elapsed in [Duration.milliseconds(3_360), .seconds(60)] {
             let now = finish.advanced(by: elapsed)
             let chimedAgain = countdown.advance(at: now)
             let reading = countdown.reading(at: now)
