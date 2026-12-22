@@ -112,6 +112,24 @@ struct CountdownTests {
     }
 
     @Test
+    func sleepingDisplayOnlyWakesForTheDeadline() {
+        var countdown = Countdown(preset: .five)
+        countdown.toggle(at: start)
+        let now = start.advanced(by: .milliseconds(1_250))
+        #expect(countdown.reading(at: now).timeUntilNextTick == .milliseconds(750))
+        #expect(countdown.reading(at: now, displayAsleep: true).timeUntilNextTick == .milliseconds(298_750))
+
+        let finish = start.advanced(by: .seconds(300))
+        let chimed = countdown.advance(at: finish)
+        #expect(chimed)
+        #expect(countdown.reading(at: finish, displayAsleep: true).timeUntilNextTick == nil)
+
+        let nextHour = Countdown(preset: .nextHour)
+        #expect(nextHour.reading(at: start).timeUntilNextTick != nil)
+        #expect(nextHour.reading(at: start, displayAsleep: true).timeUntilNextTick == nil)
+    }
+
+    @Test
     func resetReadiesThePresetFromEveryState() {
         let deadline = start.advanced(by: .seconds(900))
         let states: [Countdown.State] = [

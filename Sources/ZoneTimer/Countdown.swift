@@ -84,7 +84,26 @@ struct Countdown {
         at now: ContinuousClock.Instant,
         wallDate: Date = .now,
         calendar: Calendar = .autoupdatingCurrent,
-        reduceMotion: Bool = false
+        reduceMotion: Bool = false,
+        displayAsleep: Bool = false
+    ) -> Reading {
+        var reading = visibleReading(at: now, wallDate: wallDate, calendar: calendar, reduceMotion: reduceMotion)
+        if displayAsleep {
+            // Nobody can see the digits, so only wake up again for the chime.
+            if case .running = state {
+                reading.timeUntilNextTick = reading.remaining
+            } else {
+                reading.timeUntilNextTick = nil
+            }
+        }
+        return reading
+    }
+
+    private func visibleReading(
+        at now: ContinuousClock.Instant,
+        wallDate: Date,
+        calendar: Calendar,
+        reduceMotion: Bool
     ) -> Reading {
         let remaining: Duration
         switch state {

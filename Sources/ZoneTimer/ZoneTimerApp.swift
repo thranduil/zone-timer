@@ -29,6 +29,7 @@ final class MenuBarTimer: NSObject, NSApplicationDelegate, NSPopoverDelegate, Ob
     private var tick: Timer?
     private var displayedReading: Countdown.Reading?
     private var popoverKeyMonitor: Any?
+    private var displayAsleep = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         chime?.volume = 0.35
@@ -52,6 +53,18 @@ final class MenuBarTimer: NSObject, NSApplicationDelegate, NSPopoverDelegate, Ob
             self,
             selector: #selector(didWake(_:)),
             name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(screensDidSleep(_:)),
+            name: NSWorkspace.screensDidSleepNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(screensDidWake(_:)),
+            name: NSWorkspace.screensDidWakeNotification,
             object: nil
         )
         refresh()
@@ -118,6 +131,16 @@ final class MenuBarTimer: NSObject, NSApplicationDelegate, NSPopoverDelegate, Ob
         refresh()
     }
 
+    @objc private func screensDidSleep(_ notification: Notification) {
+        displayAsleep = true
+        refresh()
+    }
+
+    @objc private func screensDidWake(_ notification: Notification) {
+        displayAsleep = false
+        refresh()
+    }
+
     @objc private func tickDidFire(_ timer: Timer) {
         refresh()
     }
@@ -141,7 +164,8 @@ final class MenuBarTimer: NSObject, NSApplicationDelegate, NSPopoverDelegate, Ob
         let reading = countdown.reading(
             at: now,
             wallDate: wallDate,
-            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            displayAsleep: displayAsleep
         )
         if reading.seconds != displayedReading?.seconds
             || reading.doneRevealStep != displayedReading?.doneRevealStep {
